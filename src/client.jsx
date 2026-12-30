@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { connected, isPreview, plus, rpc, store, teamURL, today } from './api.js'
+import { connected, isPreview, plus, rpc, store, today } from './api.js'
 import { Hero, Swatch, pic } from './hair.jsx'
 import { Check, Chips, DayStrip, Err, Field, Icon, Install, Message, PhotoField, Status, State, clock, date, ghs, go, length, link, near, nicePhone, useAct, useLoad } from './ui.jsx'
 
@@ -46,7 +46,7 @@ function Foot({ site: { settings: s } }) {
   return <footer className="foot"><div className="in"><div><p className="logo">berls</p><h2>Find us</h2><p>{s.address || s.area}</p><p>{s.hours_text}</p></div><div className="foot-links">
     {s.whatsapp && <Message phone={s.whatsapp} text="Hello Berls, " label={'WhatsApp ' + nicePhone(s.whatsapp)} className="text" />}
     {s.instagram && <a href={'https://instagram.com/' + s.instagram} target="_blank" rel="noreferrer">Instagram @{s.instagram}</a>}
-    <a href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Berls Beauty Hub ' + (s.address || s.area))} target="_blank" rel="noreferrer">Open in Maps</a><a href={teamURL}>Team sign-in</a></div></div></footer>
+    <a href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Berls Beauty Hub ' + (s.address || s.area))} target="_blank" rel="noreferrer">Open in Maps</a></div></div></footer>
 }
 function Styles({ site, ...cx }) {
   const cats = [...new Set(site.services.map(s => s.category))], [cat, setCat] = useState('')
