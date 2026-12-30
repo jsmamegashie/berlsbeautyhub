@@ -15,7 +15,7 @@ export function Hero() {
   // the name sits between the photo and the cut-out hair
   return <svg className="hero-pic" viewBox={wide ? '160 215 2280 1290' : '700 150 1199 1640'} preserveAspectRatio={wide ? 'xMidYMid slice' : 'xMidYMin slice'} role="img" aria-label="Berls Beauty Hub">
     <image href={pic('hero')} width="2599" height="1798" />
-    <text x="1310" y={wide ? 895 : 785} textAnchor="middle" textLength={wide ? 1900 : 760} lengthAdjust="spacingAndGlyphs" fontFamily="Abril Fatface" fontSize={wide ? 800 : 350} fill="#ffe3ec">berls</text>
+    <text transform={wide ? 'translate(1300 850) scale(1 1.0)' : 'translate(1299 706) scale(1 1.6)'} textAnchor="middle" textLength={wide ? 1960 : 770} lengthAdjust="spacingAndGlyphs" fontFamily="Abril Fatface" fontSize={wide ? 640 : 252} fill="#ffe3ec" stroke="#ffe3ec" strokeWidth={wide ? 14 : 7} strokeLinejoin="round">BERLS</text>
     <image href={pic('hair')} x="700" y="640" width="1199" height="360" />
   </svg>
 }
