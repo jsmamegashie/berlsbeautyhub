@@ -53,7 +53,7 @@ for (const [name, make] of [['preview', preview], ...(process.env.PGURL ? [['pos
   await no(call('create_booking', { p: { ...base, day: plus(today(), -1) } }), /taken/)
   const { token } = await call('create_booking', { p: base })
   let b = await call('my_booking', { p_token: token })
-  assert.deepEqual([b.status, b.total, b.deposit, b.end, b.staff, b.can_change], ['pending', 230, 46, 870, 'Linda', true]); assert.ok(!('phone' in b))
+  assert.deepEqual([b.status, b.total, b.deposit, b.end, b.staff, b.can_change], ['pending', 230, 46, 870, 'Linda', true]); assert.ok(!('phone' in b) && !('hair' in b))
   await no(call('create_booking', { p: { ...base, start: 780, phone: '0201111111' } }), /taken/)
 
   // an unpaid hold frees itself; a claimed deposit does not
@@ -67,6 +67,14 @@ for (const [name, make] of [['preview', preview], ...(process.env.PGURL ? [['pos
   await as('owner'); let t = await call('admin_today'); assert.equal(t.deposits.length, 1); assert.equal(t.deposits[0].deposit_ref, 'Esi MoMo'); assert.equal(t.deposits[0].phone, '233201111111')
   await call('admin_deposit', { p_id: t.deposits[0].id, p_amount: 46 })
   await no(call('finish_booking', { p_id: t.deposits[0].id, p_status: 'completed', p_balance: 184 }), /not happened/)
+
+  // admin moves a booking, but never on top of someone else, and a day off closes the diary
+  const mv = t.deposits[0].id; await no(call('admin_move', { p_id: mv, p_day: D, p_start: 1000, p_staff: null }), /taken/)
+  await call('admin_move', { p_id: mv, p_day: D, p_start: 540, p_staff: linda }); assert.equal((await call('my_booking', { p_token: two })).start, 540)
+  await no(call('admin_move', { p_id: mv, p_day: D, p_start: 540, p_staff: joyce }), /taken/); await call('admin_move', { p_id: mv, p_day: D, p_start: 570, p_staff: null })
+  const E5 = plus(D, 6); await call('admin_day_off', { p_staff: linda, p_day: E5, p_off: true }); assert.equal((await call('free_slots', { p_service: knot.id, p_from: E5, p_days: 1 })).length, 0)
+  await call('admin_day_off', { p_staff: linda, p_day: E5, p_off: false }); assert.ok((await call('free_slots', { p_service: knot.id, p_from: E5, p_days: 1 })).length)
+  await as('linda'); await no(call('admin_move', { p_id: mv, p_day: D, p_start: 600, p_staff: null }), /admin/)
 
   // any-stylist booking falls through to whoever is free
   await as(null)
@@ -94,7 +102,7 @@ for (const [name, make] of [['preview', preview], ...(process.env.PGURL ? [['pos
     const w = (await call('create_booking', { p: { service: silk.id, day: today(), walkin: true, start: s1.start, name: 'Walk In', phone: '0204444444' } })).token
     b = await call('my_booking', { p_token: w }); assert.deepEqual([b.status, b.deposit], ['confirmed', 0])
     await as('linda'); await no(call('finish_booking', { p_id: b.id, p_status: 'completed', p_balance: 150 }), /not your/); await no(call('admin_clients'), /admin/)
-    await as('joyce'); const day = await call('my_day', { p_day: today() }); assert.equal(day.bookings.length, 1); assert.ok(!('phone' in day.bookings[0]))
+    await as('joyce'); const day = await call('my_day', { p_day: today() }); assert.equal(day.bookings.length, 1); assert.ok(!('phone' in day.bookings[0]) && 'hair' in day.bookings[0])
     await call('finish_booking', { p_id: b.id, p_status: 'completed', p_balance: 150 }); await no(call('finish_booking', { p_id: b.id, p_status: 'no_show' }), /confirmed/)
     await as(null); await call('add_review', { p_token: w, p_rating: 5, p_body: 'Neat' }); assert.equal((await call('site_info')).reviews.length, 0)
     await as('owner'); await call('admin_show_review', { p_id: b.id, p_shown: true }); await as(null); assert.equal((await call('site_info')).reviews[0].name, 'Walk')
@@ -106,7 +114,18 @@ for (const [name, make] of [['preview', preview], ...(process.env.PGURL ? [['pos
   await call('admin_save_settings', { p: { ...L.settings, whatsapp: '0241234567', instagram: 'https://instagram.com/berls.hub', deposit_pct: 0 } })
   L = await call('admin_lists'); assert.deepEqual([L.settings.whatsapp, L.settings.instagram, L.settings.deposit_pct], ['233241234567', 'berls.hub', 0])
   await call('admin_save_settings', { p: { ...L.settings, whatsapp: '', instagram: '', deposit_pct: 20 } })
-  assert.ok((await call('admin_clients')).length >= 3)
+  // client book: profile, notes, reminders, birthdays, removal
+  let C = await call('admin_clients'); assert.ok(C.length >= 3); const naa = C.find(c => c.name === 'Naa T')
+  const save = { id: naa.id, name: 'Naa Test', phone: '020 222 2222', hair: 'Tender', birthday: today().slice(5), tags: ['VIP'], offers_ok: true }
+  await call('admin_save_client', { p: save }); await no(call('admin_save_client', { p: { ...save, phone: '0201111111' } }), /already has/); await no(call('admin_save_client', { p: { name: 'Copy', phone: '0202222222' } }), /already have/)
+  await no(call('admin_log', { p_client: naa.id, p_kind: 'followup', p_body: 'Call' }), /Pick a day/)
+  await call('admin_log', { p_client: naa.id, p_kind: 'followup', p_body: 'Call', p_due: today() }); await call('admin_log', { p_client: naa.id, p_kind: 'message', p_body: 'Hi' })
+  let T = await call('admin_today'); assert.equal(T.followups[0].client, 'Naa Test'); assert.equal(T.birthdays.length, 1)
+  await call('admin_log_done', { p_id: T.followups[0].id, p_done: true }); assert.equal((await call('admin_today')).followups.length, 0)
+  let pr = await call('admin_client', { p_id: naa.id }); assert.deepEqual([pr.hair, pr.tags[0], pr.log.length, pr.bookings.length], ['Tender', 'VIP', 2, 2])
+  for (const q of pr.bookings) if (['pending', 'confirmed'].includes(q.status)) { await no(call('admin_forget_client', { p_id: naa.id }), /coming up/); await call('admin_cancel', { p_id: q.id }) }
+  await call('admin_forget_client', { p_id: naa.id }); C = await call('admin_clients'); assert.ok(!JSON.stringify(C).includes('233202222222'))
+  await as('linda'); await no(call('admin_client', { p_id: naa.id }), /admin/); await as(null); await no(call('admin_log', { p_client: naa.id, p_kind: 'note', p_body: 'x' })); await as('owner')
   if (x.db) {                                       // two people tapping the same slot at the same moment
     await as(null); const pg = (await import('pg')).default
     const cs = await Promise.all([1, 2, 3, 4, 5].map(async () => { const c = new pg.Client({ connectionString: process.env.PGURL }); await c.connect(); await c.query('set role anon'); return c }))

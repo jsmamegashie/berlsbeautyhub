@@ -52,8 +52,20 @@ create table staff_services(
 create table clients(
   id uuid primary key default gen_random_uuid(),
   phone text unique not null, name text not null,
-  note text not null default '', created_at timestamptz not null default now()
+  note text not null default '', hair text not null default '',
+  birthday text check (birthday ~ '^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'),   -- month and day only
+  tags jsonb not null default '[]', offers_ok boolean not null default false,
+  created_at timestamptz not null default now()
 );
+create table client_log(
+  id uuid primary key default gen_random_uuid(),
+  client_id uuid not null references clients on delete cascade,
+  kind text not null check (kind in ('note','message','followup')),
+  body text not null check (length(body) between 1 and 600),
+  due date, done boolean not null default false, by_name text not null default '',
+  created_at timestamptz not null default now()
+);
+create index on client_log (client_id);
 create table quotes(
   id uuid primary key default gen_random_uuid(),
   token uuid unique not null default gen_random_uuid(),
@@ -109,7 +121,7 @@ insert into settings default values;
 
 do $$ declare t text; begin
   foreach t in array array['staff','staff_hours','time_off','photos','services','addons','staff_services',
-    'clients','quotes','bookings','reviews','settings'] loop
+    'clients','client_log','quotes','bookings','reviews','settings'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on %I from anon, authenticated', t);
   end loop; end $$;
@@ -176,7 +188,7 @@ language sql stable security definer set search_path=public as $$
 
 create function private.booking_json(b bookings, p_admin boolean) returns jsonb language sql stable security definer set search_path=public as $$
   select jsonb_build_object('id',b.id,'title',b.title,'service_id',b.service_id,'day',b.day,'start',b.start_min,'end',b.end_min,
-    'staff_id',b.staff_id,'staff',s.name,'client',c.name,'hair_length',b.hair_length,'addons',b.addons,'note',b.note,
+    'staff_id',b.staff_id,'staff',s.name,'client',c.name,'hair',c.hair,'hair_length',b.hair_length,'addons',b.addons,'note',b.note,
     'inspo',b.inspo,'photo_id',b.photo_id,'total',b.total,'deposit',b.deposit,'deposit_paid',b.deposit_paid,
     'balance_paid',b.balance_paid,'photo_ok',b.photo_ok,'hold_until',b.hold_until,'claimed',b.deposit_ref<>'',
     'status',case when b.status='pending' and not private.blocks(b) then 'expired' else b.status end,
@@ -231,6 +243,7 @@ declare st settings; sv services; q quotes; adm boolean := coalesce((p->>'walkin
     select * into sv from services where id=(p->>'service')::uuid and active;
     if sv.id is null then raise exception 'That style is not available.'; end if;
     c := private.client(p->>'name',p->>'phone');
+    if (p->>'offers_ok')::boolean then update clients set offers_ok=true where id=c; end if;
     if not adm and (select count(*) from bookings x where x.client_id=c and x.status='pending' and private.blocks(x)) >= 2 then
       raise exception 'You already have bookings waiting for a deposit. Pay or cancel those first.'; end if;
     select coalesce(jsonb_agg(jsonb_build_object('name',a.name,'price',a.price)),'[]'),
@@ -258,7 +271,7 @@ create function my_booking(p_token uuid) returns jsonb language plpgsql stable s
 declare b bookings; st settings; begin
   select * into b from bookings where token=p_token; if b.id is null then return null; end if;
   select * into st from settings;
-  return private.booking_json(b,false) - 'visits' || jsonb_build_object('token',b.token,
+  return private.booking_json(b,false) - 'visits' - 'hair' || jsonb_build_object('token',b.token,
     'can_change', b.status in ('pending','confirmed') and private.blocks(b)
       and b.day+make_interval(mins=>b.start_min) > private.now_local()+make_interval(hours=>st.change_hours),
     'review',(select jsonb_build_object('rating',r.rating,'body',r.body) from reviews r where r.booking_id=b.id)); end $$;
@@ -339,7 +352,9 @@ declare t date := private.now_local()::date; begin perform private.need_admin();
     'deposits',coalesce((select jsonb_agg(private.booking_json(b,true) order by (b.deposit_ref='') , b.created_at) from bookings b where b.status='pending' and private.blocks(b)),'[]'),
     'tomorrow',coalesce((select jsonb_agg(private.booking_json(b,true) order by b.start_min) from bookings b where b.day=t+1 and b.status='confirmed'),'[]'),
     'quotes',(select count(*) from quotes where status='open'),
-    'reviews',(select count(*) from reviews where not shown)); end $$;
+    'reviews',(select count(*) from reviews where not shown),
+    'followups',coalesce((select jsonb_agg(jsonb_build_object('id',l.id,'body',l.body,'due',l.due,'client_id',c.id,'client',c.name,'phone',c.phone) order by l.due) from client_log l join clients c on c.id=l.client_id where l.kind='followup' and not l.done and l.due<=t),'[]'),
+    'birthdays',coalesce((select jsonb_agg(jsonb_build_object('client_id',c.id,'client',c.name,'phone',c.phone,'day',d.day) order by d.day) from generate_series(0,6) i cross join lateral (select t+i as day) d join clients c on c.birthday=to_char(d.day,'MM-DD')),'[]')); end $$;
 
 create function admin_bookings(p_from date, p_to date) returns jsonb language plpgsql stable security definer set search_path=public as $$
 begin perform private.need_admin();
@@ -359,6 +374,20 @@ create function admin_cancel(p_id uuid) returns void language plpgsql security d
 begin perform private.need_admin();
   update bookings set status='cancelled',hold_until=null where id=p_id and status in ('pending','confirmed');
   if not found then raise exception 'This booking is already closed.'; end if; end $$;
+
+create function admin_move(p_id uuid, p_day date, p_start int, p_staff uuid) returns void language plpgsql security definer set search_path=public as $$
+declare b bookings; who uuid; begin perform private.need_admin();
+  lock table bookings in share row exclusive mode;
+  select * into b from bookings where id=p_id;
+  if b.id is null or b.status not in ('pending','confirmed') then raise exception 'This booking is already closed.'; end if;
+  select f.staff_id into who from private.free(b.service_id,p_staff,b.end_min-b.start_min,p_day,1,b.id,true) f
+    where f.day=p_day and f.start_min=p_start order by (f.staff_id=b.staff_id) desc limit 1;
+  if who is null then raise exception 'That time has just been taken. Pick another one.'; end if;
+  update bookings set day=p_day,start_min=p_start,end_min=p_start+(b.end_min-b.start_min),staff_id=who where id=p_id; end $$;
+
+create function admin_day_off(p_staff uuid, p_day date, p_off boolean) returns void language plpgsql security definer set search_path=public as $$
+begin perform private.need_admin();
+  if p_off then insert into time_off values(p_staff,p_day) on conflict do nothing; else delete from time_off where staff_id=p_staff and day=p_day; end if; end $$;
 
 create function admin_quotes() returns jsonb language plpgsql stable security definer set search_path=public as $$
 begin perform private.need_admin();
@@ -431,15 +460,53 @@ declare w text := coalesce(p->>'whatsapp',''); begin perform private.need_admin(
 create function admin_clients() returns jsonb language plpgsql stable security definer set search_path=public as $$
 begin perform private.need_admin();
   return coalesce((select jsonb_agg(x order by x.last desc nulls last,x.name) from (
-    select c.id,c.name,c.phone,c.note,count(b.id) filter (where b.status='completed') visits,
+    select c.id,c.name,c.phone,c.birthday,c.tags,c.offers_ok,c.created_at::date as since,count(b.id) filter (where b.status='completed') visits,
       coalesce(sum(b.deposit_paid+b.balance_paid) filter (where b.status in ('completed','no_show','confirmed')),0) spent,
       count(b.id) filter (where b.status='no_show') no_shows,max(b.day) filter (where b.status='completed') as last,
-      min(b.day) filter (where b.status='confirmed' and b.day>=private.now_local()::date) as next
-    from clients c left join bookings b on b.client_id=c.id group by c.id) x),'[]'); end $$;
+      min(b.day) filter (where b.status='confirmed' and b.day>=private.now_local()::date) as next,
+      case when count(b.id) filter (where b.status='completed')>1 then round((max(b.day) filter (where b.status='completed')-min(b.day) filter (where b.status='completed'))::numeric/(count(b.id) filter (where b.status='completed')-1))::int end as gap,
+      (select max(l.created_at) from client_log l where l.client_id=c.id and l.kind='message') as messaged
+    from clients c left join bookings b on b.client_id=c.id where c.phone not like 'removed%' group by c.id) x),'[]'); end $$;
 
-create function admin_save_client(p_id uuid, p_name text, p_note text) returns void language plpgsql security definer set search_path=public as $$
-begin perform private.need_admin(); if length(btrim(p_name))<2 then raise exception 'Enter a name.'; end if;
-  update clients set name=left(btrim(p_name),80),note=left(coalesce(p_note,''),600) where id=p_id; end $$;
+create function admin_client(p_id uuid) returns jsonb language plpgsql stable security definer set search_path=public as $$
+begin perform private.need_admin();
+  return (select to_jsonb(c)||jsonb_build_object(
+    'bookings',coalesce((select jsonb_agg(private.booking_json(b,true) order by b.day desc,b.start_min desc) from (select * from bookings where client_id=c.id order by day desc limit 60) b),'[]'),
+    'log',coalesce((select jsonb_agg(to_jsonb(l)-'client_id' order by l.created_at desc) from (select * from client_log where client_id=c.id order by created_at desc limit 60) l),'[]')) from clients c where c.id=p_id); end $$;
+
+create function admin_save_client(p jsonb) returns uuid language plpgsql security definer set search_path=public as $$
+declare i uuid := nullif(p->>'id','')::uuid; begin perform private.need_admin();
+  if length(btrim(coalesce(p->>'name','')))<2 then raise exception 'Enter a name.'; end if;
+  if i is null then
+    if exists(select 1 from clients where phone=private.clean_phone(p->>'phone')) then raise exception 'You already have a client with this number.'; end if;
+    i := private.client(p->>'name',p->>'phone');
+  else
+    if exists(select 1 from clients where phone=private.clean_phone(p->>'phone') and id<>i) then raise exception 'Another client already has this number.'; end if;
+    update clients set phone=private.clean_phone(p->>'phone') where id=i;
+  end if;
+  update clients set name=left(btrim(p->>'name'),80),note=left(coalesce(p->>'note',''),600),hair=left(coalesce(p->>'hair',''),600),birthday=nullif(p->>'birthday',''),
+    tags=case when jsonb_typeof(p->'tags')='array' and jsonb_array_length(p->'tags')<=12 then p->'tags' else '[]' end,offers_ok=coalesce((p->>'offers_ok')::boolean,false) where id=i;
+  return i; end $$;
+
+create function admin_log(p_client uuid, p_kind text, p_body text, p_due date default null) returns void language plpgsql security definer set search_path=public as $$
+begin perform private.need_admin();
+  if btrim(coalesce(p_body,''))='' then raise exception 'Write something first.'; end if;
+  if p_kind='followup' and p_due is null then raise exception 'Pick a day for the reminder.'; end if;
+  insert into client_log(client_id,kind,body,due,by_name) values(p_client,p_kind,left(btrim(p_body),600),p_due,(private.me()).name); end $$;
+
+create function admin_log_done(p_id uuid, p_done boolean) returns void language plpgsql security definer set search_path=public as $$
+begin perform private.need_admin(); update client_log set done=p_done where id=p_id; end $$;
+
+-- Wipes someone's personal details but keeps the takings right.
+create function admin_forget_client(p_id uuid) returns void language plpgsql security definer set search_path=public as $$
+begin perform private.need_admin();
+  if exists(select 1 from bookings b where b.client_id=p_id and b.day>=private.now_local()::date and (b.status='confirmed' or (b.status='pending' and private.blocks(b)))) then
+    raise exception 'They still have a booking coming up. Cancel it first.'; end if;
+  delete from photos where id in (select photo_id from bookings where client_id=p_id union select photo_id from quotes where client_id=p_id);
+  delete from quotes where client_id=p_id; delete from client_log where client_id=p_id;
+  delete from reviews where booking_id in (select id from bookings where client_id=p_id);
+  update bookings set note='',deposit_ref='',inspo='[]',photo_ok=false,token=gen_random_uuid() where client_id=p_id;
+  update clients set name='Removed client',phone='removed-'||id,note='',hair='',birthday=null,tags='[]',offers_ok=false where id=p_id; end $$;
 
 create function admin_money(p_month date) returns jsonb language plpgsql stable security definer set search_path=public as $$
 declare a date := date_trunc('month',p_month)::date; z date := (date_trunc('month',p_month)+interval '1 month')::date; begin perform private.need_admin();
@@ -460,6 +527,6 @@ revoke execute on all functions in schema public from public, anon, authenticate
 grant execute on function site_info(), get_photo(uuid), free_slots(uuid,uuid,jsonb,date,int,uuid,uuid,boolean), create_booking(jsonb), my_booking(uuid),
   claim_deposit(uuid,text), move_booking(uuid,date,int), cancel_booking(uuid), add_review(uuid,int,text), request_quote(jsonb), my_quote(uuid), whoami()
   to anon, authenticated;
-grant execute on function my_day(date), finish_booking(uuid,text,int), admin_today(), admin_bookings(date,date), admin_deposit(uuid,int), admin_cancel(uuid),
+grant execute on function my_day(date), finish_booking(uuid,text,int), admin_today(), admin_bookings(date,date), admin_deposit(uuid,int), admin_cancel(uuid), admin_move(uuid,date,int,uuid), admin_day_off(uuid,date,boolean),
   admin_quotes(), admin_reply_quote(uuid,int,int,text,boolean), admin_lists(), admin_save_service(jsonb), admin_save_addon(jsonb), admin_save_staff(jsonb),
-  admin_save_settings(jsonb), admin_clients(), admin_save_client(uuid,text,text), admin_money(date), admin_show_review(uuid,boolean) to authenticated;
+  admin_save_settings(jsonb), admin_clients(), admin_client(uuid), admin_save_client(jsonb), admin_log(uuid,text,text,date), admin_log_done(uuid,boolean), admin_forget_client(uuid), admin_money(date), admin_show_review(uuid,boolean) to authenticated;

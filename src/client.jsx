@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { isPreview, plus, rpc, store, today } from './api.js'
+import { isPreview, plus, rpc, store, teamURL, today } from './api.js'
 import { Hero, Swatch, pic } from './hair.jsx'
-import { Check, Chips, DayStrip, Err, Field, Icon, Message, PhotoField, Status, State, clock, date, ghs, go, length, link, near, nicePhone, useAct, useLoad } from './ui.jsx'
+import { Check, Chips, DayStrip, Err, Field, Icon, Install, Message, PhotoField, Status, State, clock, date, ghs, go, length, link, near, nicePhone, useAct, useLoad } from './ui.jsx'
 
 const LENGTHS = ['Short', 'Mid', 'Long']
 export function Client({ route: [page, arg], site }) {
@@ -46,7 +46,7 @@ function Foot({ site: { settings: s } }) {
   return <footer className="foot"><div className="in"><div><h2>Find us</h2><p>{s.address || s.area}</p><p>{s.hours_text}</p></div><div className="foot-links">
     {s.whatsapp && <Message phone={s.whatsapp} text="Hello Berls, " label={'WhatsApp ' + nicePhone(s.whatsapp)} className="text" />}
     {s.instagram && <a href={'https://instagram.com/' + s.instagram} target="_blank" rel="noreferrer">Instagram @{s.instagram}</a>}
-    <a href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Berls Beauty Hub ' + (s.address || s.area))} target="_blank" rel="noreferrer">Open in Maps</a><a href="#team">Team sign-in</a></div></div><div className="foot-name" aria-hidden="true">berls</div></footer>
+    <a href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Berls Beauty Hub ' + (s.address || s.area))} target="_blank" rel="noreferrer">Open in Maps</a><a href={teamURL}>Team sign-in</a></div></div><div className="foot-name" aria-hidden="true">berls</div></footer>
 }
 function Styles({ site, ...cx }) {
   const cats = [...new Set(site.services.map(s => s.category))], [cat, setCat] = useState('')
@@ -68,7 +68,7 @@ function Saved({ site, saved, toggle }) {
 function Book({ s, quote, site, saved }) {
   const me = store.get('me', {}), looks = site.services.filter(x => saved.includes(x.slug) && x.id !== s?.id)
   const q = useLoad(quote && 'my_quote', { p_token: quote })
-  const [v, setV] = useState({ len: 'Mid', addons: [], staff: '', day: '', start: null, name: me.name || '', phone: me.phone || '', note: '', photo: '', inspo: [], photo_ok: false }), set = k => x => setV(o => ({ ...o, [k]: x }))
+  const [v, setV] = useState({ len: 'Mid', addons: [], staff: '', day: '', start: null, name: me.name || '', phone: me.phone || '', note: '', photo: '', inspo: [], photo_ok: false, offers_ok: false }), set = k => x => setV(o => ({ ...o, [k]: x }))
   const [span, setSpan] = useState(14), { busy, error, act } = useAct()
   const slots = useLoad('free_slots', { p_service: s?.id ?? null, p_staff: v.staff || null, p_addons: v.addons, p_days: span, p_quote: quote ?? null })
   const byDay = useMemo(() => (slots.data || []).reduce((g, x) => ((g[x.day] ||= []).push(x), g), {}), [slots.data])
@@ -77,7 +77,7 @@ function Book({ s, quote, site, saved }) {
   const dep = Math.ceil(total * site.settings.deposit_pct / 100), team = site.staff.filter(x => quote || x.services.includes(s.id)), who = slot && (v.staff ? team.find(x => x.id === v.staff) : slot.staff.length === 1 && team.find(x => x.id === slot.staff[0]))
   const submit = () => act(async () => {
     try {
-      const { token } = await rpc('create_booking', { p: { service: s?.id, quote, day, start: slot.start, staff: v.staff, addons: v.addons, hair_length: v.len, name: v.name, phone: v.phone, note: v.note, photo: v.photo, inspo: v.inspo, photo_ok: v.photo_ok } })
+      const { token } = await rpc('create_booking', { p: { service: s?.id, quote, day, start: slot.start, staff: v.staff, addons: v.addons, hair_length: v.len, name: v.name, phone: v.phone, note: v.note, photo: v.photo, inspo: v.inspo, photo_ok: v.photo_ok, offers_ok: v.offers_ok } })
       store.set('me', { name: v.name, phone: v.phone }); keep('booking', token); go('booking-' + token)
     } catch (e) { slots.reload(); throw e }
   })
@@ -95,7 +95,7 @@ function Book({ s, quote, site, saved }) {
       {looks.length > 0 && <div className="field"><span className="lab">Show your stylist these saved looks</span><div className="picks">{looks.map(x => { const on = v.inspo.includes(x.slug); return <button type="button" key={x.id} aria-pressed={on} aria-label={x.name} onClick={() => set('inspo')(on ? v.inspo.filter(i => i !== x.slug) : [...v.inspo, x.slug])}><Swatch service={x} /><span>{x.name}</span></button> })}</div></div>}
       <Field area id="note" label="Anything we should know? (optional)" placeholder="Sensitive scalp, braid size, colour you like" value={v.note} onChange={set('note')} />
       {!quote && <PhotoField id="ref" label="A photo of the look (optional)" value={v.photo} onChange={set('photo')} />}
-      <Check id="pok" checked={v.photo_ok} onChange={set('photo_ok')}>You can photograph my finished hair for Berls’ page (optional)</Check></section>
+      <Check id="pok" checked={v.photo_ok} onChange={set('photo_ok')}>You can photograph my finished hair for Berls’ page (optional)</Check>{!quote && <Check id="ofr" checked={v.offers_ok} onChange={set('offers_ok')}>Send me offers on WhatsApp (optional)</Check>}</section>
     <div className="dock"><div><b>{slot ? `${near(day)}, ${clock(slot.start)}${who ? ' with ' + who.name : ''}` : 'Pick a time'}</b><span>{ghs(total)}{dep > 0 && `, deposit ${ghs(dep)}`}</span></div><button className="btn hot" disabled={!ready || busy}>{busy ? 'Holding' : dep ? 'Hold this time' : 'Book this time'}</button><Err>{error}</Err>{slot && !ready && <p className="hint">Add your name and WhatsApp number to finish.</p>}</div>
   </form></div>
 }
@@ -105,7 +105,7 @@ const keep = (kind, token) => store.set('mine', [{ kind, token }, ...store.get('
 function Mine() {
   const [l, set] = useState(null)
   useEffect(() => { Promise.all(store.get('mine', []).map(async x => ({ ...x, d: await rpc(x.kind === 'booking' ? 'my_booking' : 'my_quote', { p_token: x.token }).catch(() => null) }))).then(r => set(r.filter(x => x.d))) }, [])
-  return <div className="page"><h1>Your bookings</h1>{!l ? <p className="empty">Loading</p> : l.length ? <><ul className="list">{l.map(({ kind, token, d }) => <li key={token}><a href={`#${kind === 'booking' ? 'booking' : 'quoted'}-${token}`}>{kind === 'booking' ? <><div><b>{d.title}</b><span>{near(d.day)}, {clock(d.start)} with {d.staff}</span></div><Status b={d} /></> : <><div><b>Custom style</b><span>{d.status === 'quoted' ? ghs(d.price) + ', ready to book' : d.details || 'Photo sent'}</span></div><span className="status">{{ open: 'Waiting for a price', quoted: 'Price ready', booked: 'Booked', declined: 'Not possible' }[d.status]}</span></>}</a></li>)}</ul><p className="hint">These are kept on this phone. Open your booking link to see one on another phone.</p></> : <div className="empty"><p>Bookings you make on this phone show up here.</p><a className="btn" href="#styles">Book a style</a></div>}</div>
+  return <div className="page"><h1>Your bookings</h1>{!l ? <p className="empty">Loading</p> : l.length ? <><ul className="list">{l.map(({ kind, token, d }) => <li key={token}><a href={`#${kind === 'booking' ? 'booking' : 'quoted'}-${token}`}>{kind === 'booking' ? <><div><b>{d.title}</b><span>{near(d.day)}, {clock(d.start)} with {d.staff}</span></div><Status b={d} /></> : <><div><b>Custom style</b><span>{d.status === 'quoted' ? ghs(d.price) + ', ready to book' : d.details || 'Photo sent'}</span></div><span className="status">{{ open: 'Waiting for a price', quoted: 'Price ready', booked: 'Booked', declined: 'Not possible' }[d.status]}</span></>}</a></li>)}</ul><p className="hint">These are kept on this phone. Open your booking link to see one on another phone.</p><Install what="Berls" /></> : <div className="empty"><p>Bookings you make on this phone show up here.</p><a className="btn" href="#styles">Book a style</a></div>}</div>
 }
 
 function Booking({ token, site }) {

@@ -1,5 +1,5 @@
 -- Starting menu, copied from the prices clients saw on the old GitHub site.
--- CHECK EVERY PRICE AND LENGTH with the salon, then edit them in Admin > Styles.
+-- CHECK EVERY PRICE AND LENGTH with the salon, then edit them in Team app > More > Styles.
 insert into services(slug,category,name,blurb,look,price,minutes,sort) values
 ('knotless-braids','Braids','Knotless braids','Feather-light at the root, so there is less pull on your scalp.','knotless',200,240,1),
 ('box-braids','Braids','Box braids','Classic squared parts, in the size and length you choose.','box',180,240,2),

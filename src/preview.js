@@ -8,6 +8,7 @@ export const plus = (day, n) => iso(Date.parse(day) + n * DAY)
 const dow = day => new Date(day).getUTCDay()
 const at = (day, min) => Date.parse(day) + min * 6e4
 const fail = m => { throw new Error(m) }
+const BLANK = { note: '', hair: '', birthday: null, tags: [], offers_ok: false, get created_at() { return Date.now() } }
 const phoneOf = p => {
   let d = String(p || '').replace(/\D/g, '')
   if (d.startsWith('00')) d = d.slice(2)
@@ -36,7 +37,7 @@ export const ADDONS = [['Hair wash and blow-dry', 30, 30], ['Deep conditioning',
 
 export function emptyState() {
   return {
-    photos: {}, clients: [], quotes: [], bookings: [], reviews: [], staff: [],
+    photos: {}, clients: [], log: [], quotes: [], bookings: [], reviews: [], staff: [],
     services: MENU.map(([slug, category, name, blurb, look, price, minutes], i) => ({ id: uid(), slug, category, name, blurb, look, price, long_extra: 0, minutes, photo_id: null, active: true, sort: i + 1 })),
     addons: ADDONS.map(([name, price, minutes], i) => ({ id: uid(), name, price, minutes, active: true, sort: i + 1 })),
     settings: { area: 'Laterbiokorshie, Accra', address: '', hours_text: 'Tuesday to Sunday, 9am to 7pm', whatsapp: '', instagram: '', momo_number: '', momo_name: '', deposit_pct: 20, hold_minutes: 120, notice_hours: 3, change_hours: 24, max_days: 45 },
@@ -58,7 +59,7 @@ export function sampleState() {
   const add = (who, slug, phone, name, day, h, status, x = {}) => {
     const sv = s.services.find(q => q.slug === slug)
     let c = s.clients.find(q => q.phone === phone)
-    if (!c) s.clients.push(c = { id: uid(), phone, name, note: '' })
+    if (!c) s.clients.push(c = { id: uid(), phone, name, ...BLANK, created_at: Date.now() - 40 * DAY })
     const deposit = Math.ceil(sv.price * .2), paid = ['confirmed', 'completed', 'no_show'].includes(status)
     s.bookings.push({ id: uid(), token: uid(), client_id: c.id, staff_id: who.id, service_id: sv.id, quote_id: null, title: sv.name, day, start_min: h * 60, end_min: h * 60 + sv.minutes, hair_length: 'Mid', addons: [], note: '', inspo: [], photo_id: null, total: sv.price, deposit, deposit_paid: paid ? deposit : 0, balance_paid: status === 'completed' ? sv.price - deposit : 0, deposit_ref: '', photo_ok: false, status, hold_until: null, created_at: Date.now() - 36e5, ...x })
   }
@@ -70,6 +71,11 @@ export function sampleState() {
   add(joyce, 'highlights', '233200000006', 'Sample client F', plus(t, 1), 12, 'pending', { deposit_ref: 'Paid from client F MoMo' })
   for (const [w, g, p, n, d] of [[linda, 'cornrows', '233200000001', 'Sample client A', -6], [joyce, 'closure-install', '233200000003', 'Sample client C', -9], [abena, 'twist-out', '233200000004', 'Sample client D', -4], [linda, 'knotless-braids', '233200000005', 'Sample client E', -12]]) add(w, g, p, n, plus(t, d), 10, 'completed')
   add(abena, 'wash-and-style', '233200000006', 'Sample client F', plus(t, -3), 13, 'no_show')
+  for (const [i, n, d, g] of [['7', 'G', -64, 'braids'], ['8', 'H', -110, 'silk']]) { add(abena, 'silk-press', '23320000000' + i, 'Sample client ' + n, plus(t, d), 11, 'completed'); add(abena, 'twist-out', '23320000000' + i, 'Sample client ' + n, plus(t, d - 30), 11, 'completed') }
+  for (const d of [-40, -68, -96, -125, -150]) add(linda, 'cornrows', '233200000001', 'Sample client A', plus(t, d), 9, 'completed')
+  Object.assign(s.clients[0], { hair: 'Tender around the edges. Likes medium parts.', tags: ['Prefers mornings'], offers_ok: true, birthday: plus(t, 3).slice(5) })
+  Object.assign(s.clients.at(-2), { offers_ok: true }); Object.assign(s.clients.at(-1), { offers_ok: true })
+  s.log.push({ id: uid(), client_id: s.clients[2].id, kind: 'followup', body: 'Ask if the frontal is still laying flat', due: t, done: false, by_name: 'Salon owner', created_at: Date.now() - 5 * DAY })
   s.quotes.push({ id: uid(), token: uid(), client_id: s.clients[1].id, details: 'Fulani braids with beads at the ends, waist length.', hair_length: 'Long', photo_id: null, status: 'open', price: null, minutes: null, reply: '', created_at: Date.now() - 72e5 })
   return s
 }
@@ -91,7 +97,7 @@ export function createPreview({ state, save = () => {}, me: initial = null }) {
     const n = String(name || '').trim(), ph = phoneOf(phone)
     if (n.length < 2 || n.length > 80) fail('Enter your name.')
     let c = s.clients.find(x => x.phone === ph)
-    if (!c) s.clients.push(c = { id: uid(), phone: ph, name: n, note: '' })
+    if (!c) s.clients.push(c = { id: uid(), phone: ph, name: n, ...BLANK })
     return c.id
   }
   const addons = ids => s.addons.filter(a => a.active && (ids || []).includes(a.id))
@@ -113,7 +119,7 @@ export function createPreview({ state, save = () => {}, me: initial = null }) {
     const c = by('clients', b.client_id)
     return {
       id: b.id, title: b.title, service_id: b.service_id, day: b.day, start: b.start_min, end: b.end_min, staff_id: b.staff_id, staff: by('staff', b.staff_id).name,
-      client: c.name, hair_length: b.hair_length, addons: b.addons, note: b.note, inspo: b.inspo, photo_id: b.photo_id, total: b.total, deposit: b.deposit,
+      client: c.name, hair: c.hair, hair_length: b.hair_length, addons: b.addons, note: b.note, inspo: b.inspo, photo_id: b.photo_id, total: b.total, deposit: b.deposit,
       deposit_paid: b.deposit_paid, balance_paid: b.balance_paid, photo_ok: b.photo_ok, hold_until: b.hold_until && new Date(b.hold_until).toISOString(), claimed: b.deposit_ref !== '',
       status: b.status === 'pending' && !blocks(b) ? 'expired' : b.status,
       visits: s.bookings.filter(x => x.client_id === b.client_id && x.status === 'completed').length,
@@ -154,6 +160,7 @@ export function createPreview({ state, save = () => {}, me: initial = null }) {
         sv = s.services.find(x => x.id === p.service && x.active) || fail('That style is not available.')
         c = client(p.name, p.phone)
         if (!adm && s.bookings.filter(b => b.client_id === c && b.status === 'pending' && blocks(b)).length >= 2) fail('You already have bookings waiting for a deposit. Pay or cancel those first.')
+        if (p.offers_ok) by('clients', c).offers_ok = true
         const a = addons(p.addons); ads = a.map(({ name, price }) => ({ name, price }))
         total = sv.price + a.reduce((n, x) => n + x.price, 0) + (len === 'Long' ? sv.long_extra : 0); m = sv.minutes + a.reduce((n, x) => n + x.minutes, 0)
       }
@@ -166,7 +173,7 @@ export function createPreview({ state, save = () => {}, me: initial = null }) {
     },
     my_booking: ({ p_token }) => {
       const b = tok(p_token); if (!b) return null
-      const { visits, ...j } = json(b), r = s.reviews.find(x => x.booking_id === b.id)
+      const { visits, hair, ...j } = json(b), r = s.reviews.find(x => x.booking_id === b.id)
       return { ...j, token: b.token, can_change: canChange(b), review: r ? { rating: r.rating, body: r.body } : null }
     },
     claim_deposit: ({ p_token, p_ref }) => {
@@ -208,7 +215,9 @@ export function createPreview({ state, save = () => {}, me: initial = null }) {
     },
     admin_today: () => {
       admin(); const t = today(), on = d => s.bookings.filter(b => b.day === d).sort(early)
-      return { day: t, bookings: on(t).filter(live).map(b => json(b, 1)), deposits: s.bookings.filter(b => b.status === 'pending' && blocks(b)).sort((a, b) => (a.deposit_ref === '') - (b.deposit_ref === '')).map(b => json(b, 1)), tomorrow: on(plus(t, 1)).filter(b => b.status === 'confirmed').map(b => json(b, 1)), quotes: s.quotes.filter(q => q.status === 'open').length, reviews: s.reviews.filter(r => !r.shown).length }
+      return { day: t, bookings: on(t).filter(live).map(b => json(b, 1)), deposits: s.bookings.filter(b => b.status === 'pending' && blocks(b)).sort((a, b) => (a.deposit_ref === '') - (b.deposit_ref === '')).map(b => json(b, 1)), tomorrow: on(plus(t, 1)).filter(b => b.status === 'confirmed').map(b => json(b, 1)), quotes: s.quotes.filter(q => q.status === 'open').length, reviews: s.reviews.filter(r => !r.shown).length,
+        followups: s.log.filter(l => l.kind === 'followup' && !l.done && l.due <= t).sort((a, b) => a.due.localeCompare(b.due)).map(l => { const c = by('clients', l.client_id); return { id: l.id, body: l.body, due: l.due, client_id: c.id, client: c.name, phone: c.phone } }),
+        birthdays: [0, 1, 2, 3, 4, 5, 6].flatMap(i => s.clients.filter(c => c.birthday === plus(t, i).slice(5)).map(c => ({ client_id: c.id, client: c.name, phone: c.phone, day: plus(t, i) }))) }
     },
     admin_bookings: ({ p_from, p_to }) => { admin(); return s.bookings.filter(b => b.day >= p_from && b.day <= p_to).sort(early).map(b => json(b, 1)) },
     admin_deposit: ({ p_id, p_amount }) => {
@@ -218,6 +227,12 @@ export function createPreview({ state, save = () => {}, me: initial = null }) {
       b.status = 'confirmed'; b.deposit_paid = p_amount; b.hold_until = null
     },
     admin_cancel: ({ p_id }) => { admin(); const b = by('bookings', p_id); if (!['pending', 'confirmed'].includes(b?.status)) fail('This booking is already closed.'); b.status = 'cancelled'; b.hold_until = null },
+    admin_move: ({ p_id, p_day, p_start, p_staff }) => {
+      admin(); const b = by('bookings', p_id); if (!['pending', 'confirmed'].includes(b?.status)) fail('This booking is already closed.')
+      const f = free(b.service_id, p_staff, b.end_min - b.start_min, p_day, 1, b.id, true).filter(x => x.start === p_start).sort((x, y) => (y.staff === b.staff_id) - (x.staff === b.staff_id))[0] || fail('That time has just been taken. Pick another one.')
+      Object.assign(b, { day: p_day, end_min: p_start + b.end_min - b.start_min, start_min: p_start, staff_id: f.staff })
+    },
+    admin_day_off: ({ p_staff, p_day, p_off }) => { admin(); const w = by('staff', p_staff); w.off = w.off.filter(d => d !== p_day).concat(p_off ? [p_day] : []).sort() },
     admin_quotes: () => { admin(); return s.quotes.map(q => ({ ...q, client: by('clients', q.client_id).name, phone: by('clients', q.client_id).phone })).sort((a, b) => (a.status !== 'open') - (b.status !== 'open') || b.created_at - a.created_at) },
     admin_reply_quote: ({ p_id, p_price, p_minutes, p_reply, p_decline }) => {
       admin(); const q = by('quotes', p_id); if (!p_decline && !(p_price > 0 && p_minutes >= 15 && p_minutes <= 720)) fail('Enter a price and how long it takes.')
@@ -245,8 +260,21 @@ export function createPreview({ state, save = () => {}, me: initial = null }) {
       const id = uid(); s.staff.push({ id, sort: 99, ...v }); return id
     },
     admin_save_settings: ({ p }) => { admin(); Object.assign(s.settings, p, { whatsapp: p.whatsapp ? phoneOf(p.whatsapp) : '', instagram: String(p.instagram || '').replace(/^.*\/|[^A-Za-z0-9._]/g, '') }); for (const k of ['deposit_pct', 'hold_minutes', 'notice_hours', 'change_hours', 'max_days']) s.settings[k] = +s.settings[k] },
-    admin_clients: () => { admin(); return s.clients.map(c => { const b = s.bookings.filter(x => x.client_id === c.id), done = b.filter(x => x.status === 'completed'), d = l => l.map(x => x.day).sort(); return { ...c, visits: done.length, spent: b.filter(x => ['completed', 'no_show', 'confirmed'].includes(x.status)).reduce((n, x) => n + x.deposit_paid + x.balance_paid, 0), no_shows: b.filter(x => x.status === 'no_show').length, last: d(done).pop() || null, next: d(b.filter(x => x.status === 'confirmed' && x.day >= today()))[0] || null } }).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.name.localeCompare(b.name)) },
-    admin_save_client: ({ p_id, p_name, p_note }) => { admin(); if (String(p_name).trim().length < 2) fail('Enter a name.'); Object.assign(by('clients', p_id), { name: p_name.trim(), note: p_note || '' }) },
+    admin_clients: () => { admin(); return s.clients.filter(c => !c.phone.startsWith('removed')).map(c => { const b = s.bookings.filter(x => x.client_id === c.id), done = b.filter(x => x.status === 'completed').map(x => x.day).sort(), msg = s.log.filter(l => l.client_id === c.id && l.kind === 'message').map(l => l.created_at); return { id: c.id, name: c.name, phone: c.phone, birthday: c.birthday, tags: c.tags, offers_ok: c.offers_ok, since: iso(c.created_at), visits: done.length, spent: b.filter(x => ['completed', 'no_show', 'confirmed'].includes(x.status)).reduce((n, x) => n + x.deposit_paid + x.balance_paid, 0), no_shows: b.filter(x => x.status === 'no_show').length, last: done.at(-1) || null, next: b.filter(x => x.status === 'confirmed' && x.day >= today()).map(x => x.day).sort()[0] || null, gap: done.length > 1 ? Math.round((Date.parse(done.at(-1)) - Date.parse(done[0])) / DAY / (done.length - 1)) : null, messaged: msg.length ? new Date(Math.max(...msg)).toISOString() : null } }).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.name.localeCompare(b.name)) },
+    admin_client: ({ p_id }) => { admin(); const c = by('clients', p_id); return c ? { ...c, bookings: s.bookings.filter(b => b.client_id === p_id).sort(early).reverse().map(b => json(b, 1)), log: s.log.filter(l => l.client_id === p_id).sort((a, b) => b.created_at - a.created_at) } : null },
+    admin_save_client: ({ p }) => {
+      admin(); if (String(p.name || '').trim().length < 2) fail('Enter a name.')
+      const ph = phoneOf(p.phone), same = s.clients.find(c => c.phone === ph && c.id !== p.id); if (same) fail(p.id ? 'Another client already has this number.' : 'You already have a client with this number.')
+      const id = p.id || client(p.name, p.phone); Object.assign(by('clients', id), { phone: ph, name: p.name.trim(), note: p.note || '', hair: p.hair || '', birthday: p.birthday || null, tags: Array.isArray(p.tags) && p.tags.length <= 12 ? p.tags : [], offers_ok: !!p.offers_ok }); return id
+    },
+    admin_log: ({ p_client, p_kind, p_body, p_due = null }) => { admin(); if (!String(p_body || '').trim()) fail('Write something first.'); if (p_kind === 'followup' && !p_due) fail('Pick a day for the reminder.'); s.log.push({ id: uid(), client_id: p_client, kind: p_kind, body: p_body.trim().slice(0, 600), due: p_due, done: false, by_name: me().name, created_at: Date.now() }) },
+    admin_log_done: ({ p_id, p_done }) => { admin(); by('log', p_id).done = p_done },
+    admin_forget_client: ({ p_id }) => {
+      admin(); const mine = s.bookings.filter(b => b.client_id === p_id); if (mine.some(b => b.day >= today() && ['confirmed', 'pending'].includes(b.status) && blocks(b))) fail('They still have a booking coming up. Cancel it first.')
+      for (const x of [...mine, ...s.quotes.filter(q => q.client_id === p_id)]) if (x.photo_id) { delete s.photos[x.photo_id]; x.photo_id = null }
+      s.quotes = s.quotes.filter(q => q.client_id !== p_id); s.log = s.log.filter(l => l.client_id !== p_id); s.reviews = s.reviews.filter(r => !mine.some(b => b.id === r.booking_id)); mine.forEach(b => Object.assign(b, { note: '', deposit_ref: '', inspo: [], photo_ok: false, token: uid() }))
+      Object.assign(by('clients', p_id), { name: 'Removed client', phone: 'removed-' + p_id, note: '', hair: '', birthday: null, tags: [], offers_ok: false })
+    },
     admin_money: ({ p_month }) => {
       admin(); const b = s.bookings.filter(x => x.day.slice(0, 7) === p_month.slice(0, 7) && ['confirmed', 'completed', 'no_show', 'cancelled'].includes(x.status)), paid = x => x.deposit_paid + x.balance_paid, sum = (l, f) => l.reduce((n, x) => n + f(x), 0), done = b.filter(x => x.status === 'completed')
       const group = f => { const g = {}; for (const x of done) { const k = f(x); (g[k] ||= { name: k, paid: 0, n: 0 }).paid += paid(x); g[k].n++ } return Object.values(g).sort((a, c) => c.paid - a.paid) }
