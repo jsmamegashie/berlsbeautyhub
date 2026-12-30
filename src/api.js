@@ -1,8 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
-import { createPreview, sampleState, today } from './preview.js'
+import { createPreview, emptyState, sampleState, today } from './preview.js'
 const url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_KEY
-export const isPreview = !(url && key)
-const sb = isPreview ? null : createClient(url, key)
+// connected: real Supabase. demo: sample data, only for trying the app out. Otherwise the site is
+// public but closed: it shows the menu and times, and never pretends a booking was made.
+export const connected = !!(url && key), isPreview = !connected && (import.meta.env.MODE === 'onefile' || import.meta.env.VITE_DEMO === '1')
+const sb = connected ? createClient(url, key) : null
+const SOON = 'Online booking opens soon, so nothing has been booked or sent yet. Please check back shortly.'
 export const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('berls-' + k)) ?? d } catch { return d } },
   set(k, v) { try { localStorage.setItem('berls-' + k, JSON.stringify(v)) } catch { /* private mode */ } },
@@ -16,7 +19,13 @@ if (isPreview) {
 // The team can still read the last diary they saw when the network drops. Signing out clears it.
 const KEEP = ['whoami', 'my_day', 'admin_today', 'admin_bookings', 'site_info']
 export const net = { stale: false, set(v) { if (net.stale !== v) { net.stale = v; dispatchEvent(new Event('berls-net')) } } }
+if (!connected && !isPreview) {
+  const state = emptyState(), day = [540, 1140]
+  state.staff.push({ id: 'salon', name: '', email: null, role: 'stylist', bookable: true, active: true, sort: 0, services: state.services.map(x => x.id), hours: { 0: day, 2: day, 3: day, 4: day, 5: day, 6: day }, off: [] })
+  pv = createPreview({ state })
+}
 export async function rpc(name, args) {
+  if (!connected && !isPreview && !['site_info', 'free_slots', 'my_booking', 'my_quote', 'whoami', 'get_photo'].includes(name)) throw new Error(SOON)
   if (pv) return pv.call(name, args)
   if (!KEEP.includes(name)) return remote(name, args)
   const k = 'seen-' + name + JSON.stringify(args ?? '')
@@ -33,8 +42,8 @@ export const getPhoto = id => { if (!photos.has(id)) photos.set(id, rpc('get_pho
 export const auth = {
   people: () => pv.team(),
   previewAs(id) { store.set('preview-me', id); pv.as(id) },
-  async signIn(email, password) { const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw new Error('That email and password do not match.') },
-  async signOut() { try { Object.keys(localStorage).filter(k => k.startsWith('berls-seen-')).forEach(k => localStorage.removeItem(k)) } catch { /* private mode */ } ; if (pv) this.previewAs(null); else await sb.auth.signOut() },
+  async signIn(email, password) { if (!connected) throw new Error('Team sign-in opens once the salon’s account is connected.'); const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw new Error('That email and password do not match.') },
+  async signOut() { try { Object.keys(localStorage).filter(k => k.startsWith('berls-seen-')).forEach(k => localStorage.removeItem(k)) } catch { /* private mode */ } ; if (sb) await sb.auth.signOut(); else this.previewAs(null) },
 }
 export const resetPreview = () => { store.set('preview-2', null); store.set('preview-me', null); store.set('mine', []); location.href = clientURL; location.reload() }
 export { today }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { isPreview, plus, rpc, store, teamURL, today } from './api.js'
+import { connected, isPreview, plus, rpc, store, teamURL, today } from './api.js'
 import { Hero, Swatch, pic } from './hair.jsx'
 import { Check, Chips, DayStrip, Err, Field, Icon, Install, Message, PhotoField, Status, State, clock, date, ghs, go, length, link, near, nicePhone, useAct, useLoad } from './ui.jsx'
 
@@ -28,7 +28,7 @@ function Home({ site, ...cx }) {
   const hrs = st.hold_minutes >= 60 ? length(st.hold_minutes) : st.hold_minutes + ' minutes'
   return <>
     <section className="hero"><Hero /><nav aria-label="Pages"><a href="#styles">Styles</a><a href="#saved">Saved</a><a href="#mine">Bookings</a></nav>
-      <div className="hero-card glass"><h1>Hair days start in {st.area.split(',')[0]}.</h1>{n && <p>Next free chair: <b>{near(n.day)}, {clock(n.start)}</b></p>}<a className="btn hot" href="#styles">Book your style</a></div></section>
+      <div className="hero-card glass"><h1>Hair days start in {st.area.split(',')[0]}.</h1>{n && (connected || isPreview) && <p>Next free chair: <b>{near(n.day)}, {clock(n.start)}</b></p>}<a className="btn hot" href="#styles">Book your style</a></div></section>
     {cats.length > 0 && <section className="band"><div className="in"><div className="head"><h2>Pick your <i>style</i></h2><a className="more" href="#styles">See all {site.services.length}</a></div><Chips label="Type of style" options={cats.map(c => [c, c])} value={cat} onChange={setCat} />
       <div className="rail" key={cat}>{site.services.filter(s => s.category === cat).map(s => <Card key={s.id} s={s} {...cx} />)}</div></div></section>}
     <section className="bento in">
@@ -43,10 +43,10 @@ function Home({ site, ...cx }) {
   </>
 }
 function Foot({ site: { settings: s } }) {
-  return <footer className="foot"><div className="in"><div><h2>Find us</h2><p>{s.address || s.area}</p><p>{s.hours_text}</p></div><div className="foot-links">
+  return <footer className="foot"><div className="in"><div><p className="logo">berls</p><h2>Find us</h2><p>{s.address || s.area}</p><p>{s.hours_text}</p></div><div className="foot-links">
     {s.whatsapp && <Message phone={s.whatsapp} text="Hello Berls, " label={'WhatsApp ' + nicePhone(s.whatsapp)} className="text" />}
     {s.instagram && <a href={'https://instagram.com/' + s.instagram} target="_blank" rel="noreferrer">Instagram @{s.instagram}</a>}
-    <a href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Berls Beauty Hub ' + (s.address || s.area))} target="_blank" rel="noreferrer">Open in Maps</a><a href={teamURL}>Team sign-in</a></div></div><div className="foot-name" aria-hidden="true">berls</div></footer>
+    <a href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Berls Beauty Hub ' + (s.address || s.area))} target="_blank" rel="noreferrer">Open in Maps</a><a href={teamURL}>Team sign-in</a></div></div></footer>
 }
 function Styles({ site, ...cx }) {
   const cats = [...new Set(site.services.map(s => s.category))], [cat, setCat] = useState('')
@@ -57,7 +57,7 @@ function Styles({ site, ...cx }) {
 function Style({ s, site, ...cx }) {
   const team = site.staff.filter(x => x.services.includes(s.id)), dep = Math.ceil(s.price * site.settings.deposit_pct / 100)
   return <div className="page style"><div className="big"><Swatch service={s} /><Save s={s} {...cx} /></div><div><h1>{s.name}</h1><p className="lead">{s.blurb}</p>
-    <dl><div><dt>Price</dt><dd>{ghs(s.price)}{s.long_extra > 0 && <small>{ghs(s.long_extra)} more for long hair</small>}</dd></div><div><dt>Time in the chair</dt><dd>{length(s.minutes)}</dd></div>{dep > 0 && <div><dt>Deposit to book</dt><dd>{ghs(dep)}<small>Taken off your total</small></dd></div>}{team.length > 0 && <div><dt>Done by</dt><dd>{team.map(x => x.name).join(', ')}</dd></div>}</dl>
+    <dl><div><dt>Price</dt><dd>{ghs(s.price)}{s.long_extra > 0 && <small>{ghs(s.long_extra)} more for long hair</small>}</dd></div><div><dt>Time in the chair</dt><dd>{length(s.minutes)}</dd></div>{dep > 0 && <div><dt>Deposit to book</dt><dd>{ghs(dep)}<small>Taken off your total</small></dd></div>}{team.some(x => x.name) && <div><dt>Done by</dt><dd>{team.map(x => x.name).join(', ')}</dd></div>}</dl>
     <a className="btn wide" href={'#book-' + s.slug}>Choose a time</a></div></div>
 }
 function Saved({ site, saved, toggle }) {
@@ -96,7 +96,7 @@ function Book({ s, quote, site, saved }) {
       <Field area id="note" label="Anything we should know? (optional)" placeholder="Sensitive scalp, braid size, colour you like" value={v.note} onChange={set('note')} />
       {!quote && <PhotoField id="ref" label="A photo of the look (optional)" value={v.photo} onChange={set('photo')} />}
       <Check id="pok" checked={v.photo_ok} onChange={set('photo_ok')}>You can photograph my finished hair for Berls’ page (optional)</Check>{!quote && <Check id="ofr" checked={v.offers_ok} onChange={set('offers_ok')}>Send me offers on WhatsApp (optional)</Check>}</section>
-    <div className="dock"><div><b>{slot ? `${near(day)}, ${clock(slot.start)}${who ? ' with ' + who.name : ''}` : 'Pick a time'}</b><span>{ghs(total)}{dep > 0 && `, deposit ${ghs(dep)}`}</span></div><button className="btn hot" disabled={!ready || busy}>{busy ? 'Holding' : dep ? 'Hold this time' : 'Book this time'}</button><Err>{error}</Err>{slot && !ready && <p className="hint">Add your name and WhatsApp number to finish.</p>}</div>
+    <div className="dock"><div><b>{slot ? `${near(day)}, ${clock(slot.start)}${who?.name ? ' with ' + who.name : ''}` : 'Pick a time'}</b><span>{ghs(total)}{dep > 0 && `, deposit ${ghs(dep)}`}</span></div><button className="btn hot" disabled={!ready || busy}>{busy ? 'Holding' : dep ? 'Hold this time' : 'Book this time'}</button><Err>{error}</Err>{slot && !ready && <p className="hint">Add your name and WhatsApp number to finish.</p>}</div>
   </form></div>
 }
 const Backdrop = ({ s, q }) => <div className="backdrop" aria-hidden="true"><Swatch service={s} photo={s ? undefined : q?.photo_id} look={s ? undefined : 'locstyle'} /></div>

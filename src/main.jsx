@@ -9,7 +9,6 @@ import { State, Toasts, useLoad } from './ui.jsx'
 const p = location.pathname.replace(/\/$/, ''), TEAM = !ONE && /^\/(team|admin|staff)$/.test(p)
 if (TEAM && p !== '/team') history.replaceState(null, '', '/team' + location.hash)
 if (!location.hash && p === '/book') { history.replaceState(null, '', '/'); location.hash = 'styles' }
-if (isPreview) document.head.append(Object.assign(document.createElement('meta'), { name: 'robots', content: 'noindex' }))
 const read = () => { const h = decodeURIComponent(location.hash.slice(1)) || (TEAM ? 'team' : 'home'), i = h.indexOf('-'); return i < 0 ? [h, ''] : [h.slice(0, i), h.slice(i + 1)] }
 function App() {
   const [route, set] = useState(read), site = useLoad('site_info')
